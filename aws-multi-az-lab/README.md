@@ -14,8 +14,6 @@ Membangun aplikasi web berbasis Python Flask + HTML/JavaScript yang tersebar di 
 5. [Skenario pengujian](#5-skenario-pengujian)
 6. [Troubleshooting](#6-troubleshooting)
 7. [Clean-up resource](#7-clean-up-resource-wajib)
-8. [Struktur repository](#8-struktur-repository)
-9. [Catatan revisi V4](#9-catatan-revisi-v4)
 
 ---
 

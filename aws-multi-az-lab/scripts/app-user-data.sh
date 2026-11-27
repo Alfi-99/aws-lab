@@ -188,7 +188,7 @@ def handle_notes():
         with conn.cursor() as cursor:
             cursor.execute(
                 "SELECT id, author, message, handled_by_az, "
-                "DATE_FORMAT(created_at, '%%Y-%%m-%%d %%H:%%i:%%s') AS created_at "
+                "DATE_FORMAT(created_at, '%Y-%m-%d %H:%i:%s') AS created_at "
                 "FROM notes ORDER BY id DESC LIMIT 20"
             )
             rows = cursor.fetchall()
