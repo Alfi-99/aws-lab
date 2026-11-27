@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lab AWS Multi-AZ High Availability</title>
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { margin: 0; background: #f3f6fa; color: #1e293b; padding: 24px; }
+    .container { max-width: 920px; margin: 0 auto; }
+    h1 { color: #0f172a; margin-bottom: 4px; }
+    .subtitle { color: #475569; margin-top: 0; margin-bottom: 24px; }
+    .card { background: #ffffff; border-radius: 10px; padding: 20px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06); }
+    .card h2 { margin-top: 0; font-size: 1.15rem; color: #1d4ed8; border-bottom: 1px solid #e2e8f0; padding-bottom: 10px; }
+    .status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .stat-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; }
+    .stat-label { font-size: 0.78rem; color: #64748b; text-transform: uppercase; letter-spacing: 0.04em; }
+    .stat-value { font-size: 1rem; font-weight: 700; margin-top: 4px; color: #0f172a; word-break: break-all; }
+    .badge-ok { color: #15803d; }
+    .badge-err { color: #b91c1c; }
+    form { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    input[type="text"] { flex: 1; min-width: 180px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.95rem; }
+    button { background: #2563eb; color: #fff; border: none; padding: 10px 16px; border-radius: 6px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #0f766e; }
+    button.secondary:hover { background: #115e59; }
+    .list-item { border-bottom: 1px solid #f1f5f9; padding: 10px 0; }
+    .list-item:last-child { border-bottom: none; }
+    .meta { font-size: 0.8rem; color: #64748b; margin-top: 2px; }
+    .log-box { background: #0f172a; color: #e2e8f0; font-family: monospace; font-size: 0.85rem; padding: 14px; border-radius: 8px; max-height: 220px; overflow-y: auto; line-height: 1.5; }
+    .error-msg { color: #b91c1c; font-size: 0.9rem; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Dashboard Praktikum AWS Multi-AZ</h1>
+    <p class="subtitle">AWS Amplify &rarr; ALB &rarr; EC2 Python (Auto Scaling) &rarr; Amazon RDS &amp; Amazon EFS</p>
+
+    <div class="card">
+      <h2>1. Status Backend EC2 (Uji Load Balancing Multi-AZ)</h2>
+      <div class="status-grid">
+        <div class="stat-box">
+          <div class="stat-label">Availability Zone</div>
+          <div class="stat-value" id="az">Memuat...</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">EC2 Instance ID</div>
+          <div class="stat-value" id="instance-id">Memuat...</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Koneksi Amazon RDS</div>
+          <div class="stat-value" id="rds-status">-</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Mount Amazon EFS</div>
+          <div class="stat-value" id="efs-status">-</div>
+        </div>
+      </div>
+      <button onclick="loadInfo()">Refresh Server Info (Uji Pindah AZ)</button>
+      <div id="info-error" class="error-msg"></div>
+    </div>
+
+    <div class="card">
+      <h2>2. Buku Tamu Kelas (Disimpan di Amazon RDS MySQL)</h2>
+      <form id="note-form">
+        <input type="text" id="author" placeholder="Nama Peserta" required />
+        <input type="text" id="message" placeholder="Tulis pesan atau catatan praktikum..." required />
+        <button type="submit">Simpan ke RDS</button>
+      </form>
+      <div id="rds-error" class="error-msg"></div>
+      <div id="notes-list">Memuat data dari RDS...</div>
+    </div>
+
+    <div class="card">
+      <h2>3. Log Bersama Lintas AZ (Disimpan di Amazon EFS)</h2>
+      <form id="efs-form">
+        <input type="text" id="efs-text" placeholder="Tulis teks untuk dicatat ke file bersama di EFS..." required />
+        <button type="submit" class="secondary">Tulis ke EFS</button>
+      </form>
+      <div id="efs-error" class="error-msg"></div>
+      <div class="log-box" id="efs-logs">Memuat log dari EFS...</div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "/api";
+
+    async function loadInfo() {
+      document.getElementById("info-error").textContent = "";
+      try {
+        const res = await fetch(`${API_BASE}/info`);
+        const data = await res.json();
+        document.getElementById("az").textContent = data.availability_zone;
+        document.getElementById("instance-id").textContent = data.instance_id;
+
+        const rdsEl = document.getElementById("rds-status");
+        rdsEl.textContent = data.rds_connected ? "Terhubung (OK)" : "Terputus";
+        rdsEl.className = "stat-value " + (data.rds_connected ? "badge-ok" : "badge-err");
+
+        const efsEl = document.getElementById("efs-status");
+        efsEl.textContent = data.efs_ready ? "Mounted (OK)" : "Belum Mounted";
+        efsEl.className = "stat-value " + (data.efs_ready ? "badge-ok" : "badge-err");
+      } catch (err) {
+        document.getElementById("info-error").textContent = "Gagal menghubungi backend ALB: " + err.message;
+      }
+    }
+
+    async function loadNotes() {
+      document.getElementById("rds-error").textContent = "";
+      try {
+        const res = await fetch(`${API_BASE}/notes`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        const container = document.getElementById("notes-list");
+        if (!data.notes || data.notes.length === 0) {
+          container.innerHTML = "<p class='meta'>Belum ada catatan di RDS. Silakan tambahkan di atas.</p>";
+          return;
+        }
+        container.innerHTML = data.notes.map(n => `
+          <div class="list-item">
+            <strong>${escapeHtml(n.author)}</strong>: ${escapeHtml(n.message)}
+            <div class="meta">Diproses oleh: ${escapeHtml(n.handled_by_az || "-")} &bull; ${escapeHtml(n.created_at || "")}</div>
+          </div>
+        `).join("");
+      } catch (err) {
+        document.getElementById("rds-error").textContent = err.message;
+      }
+    }
+
+    async function loadEfsLogs() {
+      document.getElementById("efs-error").textContent = "";
+      try {
+        const res = await fetch(`${API_BASE}/efs-log`);
+        const data = await res.json();
+        if (data.error) throw new Error(data.error);
+
+        const logBox = document.getElementById("efs-logs");
+        logBox.textContent = data.logs.length > 0 ? data.logs.join("\n") : "Belum ada log di Amazon EFS.";
+      } catch (err) {
+        document.getElementById("efs-error").textContent = err.message;
+      }
+    }
+
+    document.getElementById("note-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const author = document.getElementById("author").value;
+      const message = document.getElementById("message").value;
+      try {
+        const res = await fetch(`${API_BASE}/notes`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ author, message })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal menyimpan");
+        document.getElementById("message").value = "";
+        await loadNotes();
+        await loadInfo();
+      } catch (err) {
+        document.getElementById("rds-error").textContent = err.message;
+      }
+    });
+
+    document.getElementById("efs-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const text = document.getElementById("efs-text").value;
+      try {
+        const res = await fetch(`${API_BASE}/efs-log`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || "Gagal menulis ke EFS");
+        document.getElementById("efs-text").value = "";
+        await loadEfsLogs();
+        await loadInfo();
+      } catch (err) {
+        document.getElementById("efs-error").textContent = err.message;
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({
+        "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+      }[s]));
+    }
+
+    loadInfo();
+    loadNotes();
+    loadEfsLogs();
+  </script>
+</body>
+</html>
