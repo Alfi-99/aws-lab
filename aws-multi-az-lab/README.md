@@ -151,8 +151,8 @@ Buat 5 Security Group di `lab-vpc`:
 
 1. **Launch Templates → Create**: `lab-lt-web`, AMI Amazon Linux 2023, **`t3.micro`**, SG `SG-EC2`.
 2. **Advanced details → User data**: tempel isi [`scripts/app-user-data.sh`](scripts/app-user-data.sh), lalu **ganti 3 nilai di bagian atas**: `EFS_ID`, `DB_HOST`, `DB_PASS`.
-3. **Auto Scaling Groups → Create**: `lab-asg-web`, template `lab-lt-web`, VPC `lab-vpc` dengan **Private-Subnet-A & B**, attach ke `lab-tg-web`, aktifkan **ELB health checks**, Desired = 2, Min = 2, Max = 4.
-4. ⚠️ **Health check grace period = 600 detik** (default 300 sering tidak cukup untuk instalasi paket di `t3.micro` sehingga instance diganti berulang).
+3. **Auto Scaling Groups → Create**: `lab-asg-web`, template `lab-lt-web`, VPC `lab-vpc` dengan **Private-Subnet-A & B**, attach ke `lab-tg-web`, aktifkan **ELB health checks**, Desired = 2, Min = 2, Max = 4, **Automatic scaling** pilih Target tracking scaling policy, Metric type pilih Avearge CPU Utilization (10 minutes) dengan Target value: 90.
+4. ⚠️ **Health check grace period = 1000 detik** (default 300 sering tidak cukup untuk instalasi paket di `t3.micro` sehingga instance diganti berulang).
 
 ### Tahap 8 — SNS dan EventBridge
 
