@@ -15,6 +15,16 @@ from flask import Flask, request, jsonify
 
 app = Flask(__name__)
 
+
+@app.after_request
+def add_headers(response):
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Access-Control-Allow-Origin"] = "*"
+    response.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    response.headers["Access-Control-Allow-Headers"] = "Content-Type"
+    return response
+
 # Konfigurasi dari environment variable (diisi lewat /etc/webapp.env oleh User Data)
 DB_HOST = os.environ.get("DB_HOST", "localhost")
 DB_USER = os.environ.get("DB_USER", "admin")

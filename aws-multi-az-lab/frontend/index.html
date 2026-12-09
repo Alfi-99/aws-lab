@@ -34,7 +34,7 @@
 <body>
   <div class="container">
     <h1>Dashboard Praktikum AWS Multi-AZ</h1>
-    <p class="subtitle">AWS Amplify &rarr; ALB &rarr; EC2 Python (Auto Scaling) &rarr; Amazon RDS &amp; Amazon EFS</p>
+    <p class="subtitle">AWS Amplify &rarr; API Gateway &rarr; ALB &rarr; EC2 Python (Auto Scaling) &rarr; Amazon RDS &amp; Amazon EFS</p>
 
     <div class="card">
       <h2>1. Status Backend EC2 (Uji Load Balancing Multi-AZ)</h2>
@@ -83,13 +83,36 @@
   </div>
 
   <script>
+    // Default "/api" memakai Amplify 200 (Rewrite) ke API Gateway (HTTPS).
+    // Jika tidak memakai Amplify Rewrite, isi langsung Invoke URL HTTPS API Gateway (tanpa "/" di akhir),
+    // contoh: "https://xxxxxxxxxx.execute-api.us-west-2.amazonaws.com"
     const API_BASE = "/api";
+
+    async function apiFetch(path, options = {}) {
+      const base = API_BASE.replace(/\/+$/, "");
+      const res = await fetch(`${base}${path}`, {
+        cache: "no-store",
+        ...options,
+      });
+      const raw = await res.text();
+      let data = {};
+      if (raw) {
+        try {
+          data = JSON.parse(raw);
+        } catch {
+          throw new Error(`HTTP ${res.status}: Respons bukan JSON valid dari backend/proxy.`);
+        }
+      }
+      if (!res.ok) {
+        throw new Error(data.error || `HTTP ${res.status}: ${res.statusText}`);
+      }
+      return data;
+    }
 
     async function loadInfo() {
       document.getElementById("info-error").textContent = "";
       try {
-        const res = await fetch(`${API_BASE}/info`);
-        const data = await res.json();
+        const data = await apiFetch("/info");
         document.getElementById("az").textContent = data.availability_zone;
         document.getElementById("instance-id").textContent = data.instance_id;
 
@@ -101,15 +124,14 @@
         efsEl.textContent = data.efs_ready ? "Mounted (OK)" : "Belum Mounted";
         efsEl.className = "stat-value " + (data.efs_ready ? "badge-ok" : "badge-err");
       } catch (err) {
-        document.getElementById("info-error").textContent = "Gagal menghubungi backend ALB: " + err.message;
+        document.getElementById("info-error").textContent = "Gagal menghubungi backend: " + err.message;
       }
     }
 
     async function loadNotes() {
       document.getElementById("rds-error").textContent = "";
       try {
-        const res = await fetch(`${API_BASE}/notes`);
-        const data = await res.json();
+        const data = await apiFetch("/notes");
         if (data.error) throw new Error(data.error);
 
         const container = document.getElementById("notes-list");
@@ -131,8 +153,7 @@
     async function loadEfsLogs() {
       document.getElementById("efs-error").textContent = "";
       try {
-        const res = await fetch(`${API_BASE}/efs-log`);
-        const data = await res.json();
+        const data = await apiFetch("/efs-log");
         if (data.error) throw new Error(data.error);
 
         const logBox = document.getElementById("efs-logs");
@@ -144,16 +165,15 @@
 
     document.getElementById("note-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      document.getElementById("rds-error").textContent = "";
       const author = document.getElementById("author").value;
       const message = document.getElementById("message").value;
       try {
-        const res = await fetch(`${API_BASE}/notes`, {
+        await apiFetch("/notes", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ author, message })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Gagal menyimpan");
         document.getElementById("message").value = "";
         await loadNotes();
         await loadInfo();
@@ -164,15 +184,14 @@
 
     document.getElementById("efs-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      document.getElementById("efs-error").textContent = "";
       const text = document.getElementById("efs-text").value;
       try {
-        const res = await fetch(`${API_BASE}/efs-log`, {
+        await apiFetch("/efs-log", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text })
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || "Gagal menulis ke EFS");
         document.getElementById("efs-text").value = "";
         await loadEfsLogs();
         await loadInfo();
